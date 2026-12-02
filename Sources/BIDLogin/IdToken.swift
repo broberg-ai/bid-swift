@@ -41,9 +41,26 @@ public actor IdTokenVerifier {
         guard Date(timeIntervalSince1970: exp) > now.addingTimeInterval(-leeway) else { throw BIDError.badIdToken("expired") }
         guard Date(timeIntervalSince1970: iat) < now.addingTimeInterval(leeway) else { throw BIDError.badIdToken("iat in future") }
         if let nonce, p["nonce"] as? String != nonce { throw BIDError.nonceMismatch }
-        return IdTokenClaims(iss: issuer, sub: p["sub"] as? String ?? "", aud: aud, exp: Date(timeIntervalSince1970: exp),
-                             iat: Date(timeIntervalSince1970: iat), nonce: p["nonce"] as? String, name: p["name"] as? String,
-                             givenName: p["given_name"] as? String, familyName: p["family_name"] as? String,
-                             picture: p["picture"] as? String)
+        return IdTokenClaims(payload: p)
+    }
+}
+
+extension IdTokenClaims {
+    init(payload p: [String: Any]) {
+        let aud: [String] = (p["aud"] as? [String]) ?? ((p["aud"] as? String).map { [$0] } ?? [])
+        self.init(iss: p["iss"] as? String ?? "", sub: p["sub"] as? String ?? "", aud: aud,
+                  exp: Date(timeIntervalSince1970: p["exp"] as? Double ?? 0),
+                  iat: Date(timeIntervalSince1970: p["iat"] as? Double ?? 0), nonce: p["nonce"] as? String,
+                  name: p["name"] as? String, givenName: p["given_name"] as? String,
+                  familyName: p["family_name"] as? String, picture: p["picture"] as? String)
+    }
+
+    /// Reads the claims of an id_token that was VERIFIED when it was stored in the Keychain. Never use on a token
+    /// that has not passed `IdTokenVerifier.verify`.
+    static func decodeStored(_ token: String) throws -> IdTokenClaims? {
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, let data = Data(base64URL: String(parts[1])),
+              let p = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return IdTokenClaims(payload: p)
     }
 }

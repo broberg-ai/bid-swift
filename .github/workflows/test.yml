@@ -1,0 +1,24 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: No third-party dependencies
+        run: |
+          swift package dump-package > package.json
+          deps=$(python3 -c 'import json; print(len(json.load(open("package.json"))["dependencies"]))')
+          test "$deps" = "0" || { echo "Package.swift declares $deps dependencies — BIDLogin allows none"; exit 1; }
+      - name: Unit tests (macOS)
+        run: swift test
+      - name: Build for iOS
+        run: xcodebuild build -scheme BIDLogin -destination 'generic/platform=iOS' -quiet

@@ -28,4 +28,5 @@ public enum BIDError: Error, Equatable {
     case missingCode, authorizationError(String)
     case badIdToken(String), signatureInvalid, unknownKey(String)
     case http(Int), invalidGrant, notSignedIn, cancelled
+    case keychain(Int32), tokenResponse(String)
 }
