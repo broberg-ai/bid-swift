@@ -38,6 +38,7 @@ jobs:
         working-directory: bid
         run: |
           bun install --frozen-lockfile
+          bun run build
           nohup bun run scripts/fikstur.ts 50947 > "$RUNNER_TEMP/fikstur.log" 2>&1 &
           for i in $(seq 1 90); do grep -q '\[fikstur\] klar' "$RUNNER_TEMP/fikstur.log" && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/fikstur.log"; exit 1
