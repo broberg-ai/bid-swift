@@ -30,6 +30,9 @@ greeting.text = "Hej \(user.greetingName ?? "")"                  // given_name 
 let request = try await bid.authorize(URLRequest(url: apiURL))    // Authorization: Bearer <access_token>
 ```
 
+- `redirectURI` may be a custom scheme (`com.example.app://callback`, every iOS 15+) or a claimed https URL
+  (Associated Domains, iOS 17.4+; earlier systems get `BIDError.unsupportedRedirect`). It must match BID's
+  registration exactly.
 - `bid.currentUser()` — the stored person after a relaunch, or `nil` when signed out.
 - `bid.accessToken()` — refreshes when needed. Concurrent calls share one refresh.
 - `BIDError.invalidGrant` / `BIDError.notSignedIn` → show «Log ind». The tokens are already gone; nothing retries.

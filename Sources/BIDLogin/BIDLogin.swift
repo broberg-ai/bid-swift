@@ -57,7 +57,7 @@ public final class BIDLogin: Sendable {
         let nonce = BIDRandom.token()
         let callback = try await authenticator.authenticate(
             url: authorizeURL(pkce: pkce, state: state, nonce: nonce),
-            callbackScheme: config.redirectURI.scheme ?? "",
+            redirectURI: config.redirectURI,
             ephemeral: config.prefersEphemeralWebBrowserSession)
         let code = try parseCallback(callback, expectedState: state)
 
@@ -154,7 +154,7 @@ public final class BIDLogin: Sendable {
             c.queryItems = [URLQueryItem(name: "client_id", value: config.clientId),
                             URLQueryItem(name: "post_logout_redirect_uri", value: config.redirectURI.absoluteString)]
             do {
-                _ = try await authenticator.authenticate(url: c.url!, callbackScheme: config.redirectURI.scheme ?? "",
+                _ = try await authenticator.authenticate(url: c.url!, redirectURI: config.redirectURI,
                                                          ephemeral: false)
                 ended = true
             } catch BIDError.cancelled {

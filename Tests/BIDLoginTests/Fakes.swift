@@ -101,11 +101,11 @@ final class MemoryStore: TokenStorage, @unchecked Sendable {
 /// Plays the browser: returns whatever callback the test builds from the authorize URL.
 final class FakeAuthenticator: WebAuthenticator, @unchecked Sendable {
     let respond: (URL) throws -> URL
-    private(set) var opened: [(url: URL, scheme: String, ephemeral: Bool)] = []
+    private(set) var opened: [(url: URL, redirect: URL, ephemeral: Bool)] = []
     init(_ respond: @escaping (URL) throws -> URL) { self.respond = respond }
 
-    @MainActor func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL {
-        opened.append((url, callbackScheme, ephemeral))
+    @MainActor func authenticate(url: URL, redirectURI: URL, ephemeral: Bool) async throws -> URL {
+        opened.append((url, redirectURI, ephemeral))
         return try respond(url)
     }
 

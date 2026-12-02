@@ -21,11 +21,17 @@ final class BIDLoginTests: XCTestCase {
         #endif
         let real = ASWebAuthenticator(anchor: anchor)
         let url = URL(string: "\(issuer)/oauth2/authorize")!
-        let ephemeral = real.makeSession(url: url, callbackScheme: "com.cardmem.mobile", ephemeral: true) { _, _ in }
+        let scheme = URL(string: "com.cardmem.mobile://callback")!
+        let ephemeral = try real.makeSession(url: url, redirectURI: scheme, ephemeral: true) { _, _ in }
         XCTAssertTrue(ephemeral.prefersEphemeralWebBrowserSession)
-        let shared = real.makeSession(url: url, callbackScheme: "com.cardmem.mobile", ephemeral: false) { _, _ in }
+        let shared = try real.makeSession(url: url, redirectURI: scheme, ephemeral: false) { _, _ in }
         XCTAssertFalse(shared.prefersEphemeralWebBrowserSession)
         XCTAssertTrue(shared.presentationContextProvider === real)
+        // A claimed https redirect (Associated Domains) is accepted where the OS supports it (iOS 17.4+ / macOS 14.4+).
+        if #available(iOS 17.4, macOS 14.4, *) {
+            _ = try real.makeSession(url: url, redirectURI: URL(string: "https://cardmem-talk.fly.dev/auth/callback")!,
+                                     ephemeral: false) { _, _ in }
+        }
 
         // The flow goes through the authenticator with the authorize URL, the redirect scheme and the config's flag.
         let signer = TestSigner(), t = FakeTransport(), auth = FakeAuthenticator.ok()
@@ -35,7 +41,7 @@ final class BIDLoginTests: XCTestCase {
         _ = try await BIDLogin(config: cfg, transport: t, storage: MemoryStore(), jwks: signer).signIn(using: auth)
         XCTAssertEqual(auth.opened.count, 1)
         XCTAssertEqual(auth.opened[0].url.path, "/oauth2/authorize")
-        XCTAssertEqual(auth.opened[0].scheme, "com.cardmem.mobile")
+        XCTAssertEqual(auth.opened[0].redirect, config.redirectURI)
         XCTAssertTrue(auth.opened[0].ephemeral)
     }
 
