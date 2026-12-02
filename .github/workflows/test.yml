@@ -22,3 +22,31 @@ jobs:
         run: swift test
       - name: Build for iOS
         run: xcodebuild build -scheme BIDLogin -destination 'generic/platform=iOS' -quiet
+
+  fixture:
+    # Integration tests against BID's local copy (broberg-id scripts/fikstur.ts) — never production.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: broberg-ai/broberg-id
+          ssh-key: ${{ secrets.BID_DEPLOY_KEY }}
+          path: bid
+      - uses: oven-sh/setup-bun@v2
+      - name: Start BID's copy
+        working-directory: bid
+        run: |
+          bun install --frozen-lockfile
+          nohup bun run scripts/fikstur.ts 50947 > "$RUNNER_TEMP/fikstur.log" 2>&1 &
+          for i in $(seq 1 90); do grep -q '\[fikstur\] klar' "$RUNNER_TEMP/fikstur.log" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/fikstur.log"; exit 1
+      - name: Tests against the copy
+        env:
+          BID_FIXTURE_ISSUER: http://localhost:50947
+        run: |
+          swift test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          status=${PIPESTATUS[0]}
+          # The fixture suite must have RUN, not skipped.
+          grep -q "FixtureTests.*passed" "$RUNNER_TEMP/test.log" || { echo "FixtureTests did not pass"; exit 1; }
+          exit $status

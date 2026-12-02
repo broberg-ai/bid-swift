@@ -19,7 +19,6 @@ public struct BIDConfig: Sendable {
     var authorizeURL: URL { issuer.appendingPathComponent("oauth2/authorize") }
     var tokenURL: URL { issuer.appendingPathComponent("oauth2/token") }
     var revokeURL: URL { issuer.appendingPathComponent("oauth2/revoke") }
-    var endSessionURL: URL { issuer.appendingPathComponent("oauth2/end-session") }
     var jwksURL: URL { issuer.appendingPathComponent("jwks") }
 }
 

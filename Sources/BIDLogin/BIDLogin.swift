@@ -21,8 +21,6 @@ public struct SignOutResult: Equatable, Sendable {
     public let revoked: Bool
     /// Why revocation did not happen, if it did not. Local sign-out has happened regardless.
     public let revokeError: String?
-    /// The BID browser session was ended (end-session opened and returned).
-    public let browserSessionEnded: Bool
 }
 
 /// Native BID login. No UI of its own: `signIn(presentationAnchor:)` opens the system sheet and returns the user.
@@ -46,17 +44,19 @@ public final class BIDLogin: Sendable {
 
     // MARK: Sign in
 
-    @MainActor public func signIn(presentationAnchor: ASPresentationAnchor) async throws -> BIDUser {
-        try await signIn(using: ASWebAuthenticator(anchor: presentationAnchor))
+    /// `prompt: "login"` makes BID show its dialog even when the browser is still signed in to BID — use it for the
+    /// sign-in that follows a sign-out, so the person can pick another account (as `@broberg/sso` does).
+    @MainActor public func signIn(presentationAnchor: ASPresentationAnchor, prompt: String? = nil) async throws -> BIDUser {
+        try await signIn(using: ASWebAuthenticator(anchor: presentationAnchor), prompt: prompt)
     }
 
     /// Sign in through any `WebAuthenticator` (tests inject one; apps use `signIn(presentationAnchor:)`).
-    public func signIn(using authenticator: WebAuthenticator) async throws -> BIDUser {
+    public func signIn(using authenticator: WebAuthenticator, prompt: String? = nil) async throws -> BIDUser {
         let pkce = PKCE()
         let state = BIDRandom.token()
         let nonce = BIDRandom.token()
         let callback = try await authenticator.authenticate(
-            url: authorizeURL(pkce: pkce, state: state, nonce: nonce),
+            url: authorizeURL(pkce: pkce, state: state, nonce: nonce, prompt: prompt),
             redirectURI: config.redirectURI,
             ephemeral: config.prefersEphemeralWebBrowserSession)
         let code = try parseCallback(callback, expectedState: state)
@@ -73,7 +73,7 @@ public final class BIDLogin: Sendable {
         return BIDUser(claims)
     }
 
-    func authorizeURL(pkce: PKCE, state: String, nonce: String) -> URL {
+    func authorizeURL(pkce: PKCE, state: String, nonce: String, prompt: String? = nil) -> URL {
         var c = URLComponents(url: config.authorizeURL, resolvingAgainstBaseURL: false)!
         c.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -85,6 +85,7 @@ public final class BIDLogin: Sendable {
             URLQueryItem(name: "code_challenge", value: pkce.challenge),
             URLQueryItem(name: "code_challenge_method", value: pkce.method),
         ]
+        if let prompt { c.queryItems?.append(URLQueryItem(name: "prompt", value: prompt)) }
         return c.url!
     }
 
@@ -122,45 +123,20 @@ public final class BIDLogin: Sendable {
 
     // MARK: Sign out
 
-    @MainActor public func signOut(presentationAnchor: ASPresentationAnchor?) async throws -> SignOutResult {
-        try await signOut(using: presentationAnchor.map { ASWebAuthenticator(anchor: $0) })
-    }
-
-    /// Clears the Keychain first (always signed out locally), revokes the refresh token, then — when a browser session
-    /// can exist (not ephemeral) and an authenticator is given — opens end-session. No id_token_hint in the URL.
-    public func signOut(using authenticator: WebAuthenticator?) async throws -> SignOutResult {
+    /// Signs out of THIS APP, not of BID (D-376ffa): clears the Keychain first (always signed out locally), then revokes
+    /// the refresh token. No end-session. Sign in again with `prompt: "login"` to let the person pick an account.
+    public func signOut() async throws -> SignOutResult {
         let stored = try await tokens.stored()
         try await tokens.clear()
-
-        var revoked = false
-        var revokeError: String?
-        if let rt = stored?.refreshToken {
-            do {
-                let (_, response) = try await transport.send(Form.post(config.revokeURL, [
-                    ("token", rt), ("token_type_hint", "refresh_token"), ("client_id", config.clientId),
-                ]))
-                revoked = response.statusCode == 200
-                if !revoked { revokeError = "HTTP \(response.statusCode)" }
-            } catch {
-                revokeError = String(describing: error)
-            }
-        } else {
-            revokeError = "no refresh token stored"
+        guard let rt = stored?.refreshToken else { return SignOutResult(revoked: false, revokeError: "no refresh token stored") }
+        do {
+            let (_, response) = try await transport.send(Form.post(config.revokeURL, [
+                ("token", rt), ("token_type_hint", "refresh_token"), ("client_id", config.clientId),
+            ]))
+            return SignOutResult(revoked: response.statusCode == 200,
+                                 revokeError: response.statusCode == 200 ? nil : "HTTP \(response.statusCode)")
+        } catch {
+            return SignOutResult(revoked: false, revokeError: String(describing: error))
         }
-
-        var ended = false
-        if let authenticator, !config.prefersEphemeralWebBrowserSession {
-            var c = URLComponents(url: config.endSessionURL, resolvingAgainstBaseURL: false)!
-            c.queryItems = [URLQueryItem(name: "client_id", value: config.clientId),
-                            URLQueryItem(name: "post_logout_redirect_uri", value: config.redirectURI.absoluteString)]
-            do {
-                _ = try await authenticator.authenticate(url: c.url!, redirectURI: config.redirectURI,
-                                                         ephemeral: false)
-                ended = true
-            } catch BIDError.cancelled {
-                ended = false // the person closed the sheet; local sign-out already happened
-            }
-        }
-        return SignOutResult(revoked: revoked, revokeError: revokeError, browserSessionEnded: ended)
     }
 }

@@ -36,8 +36,9 @@ let request = try await bid.authorize(URLRequest(url: apiURL))    // Authorizati
 - `bid.currentUser()` — the stored person after a relaunch, or `nil` when signed out.
 - `bid.accessToken()` — refreshes when needed. Concurrent calls share one refresh.
 - `BIDError.invalidGrant` / `BIDError.notSignedIn` → show «Log ind». The tokens are already gone; nothing retries.
-- `bid.signOut(presentationAnchor: window)` — clears the Keychain, revokes the refresh token, ends the BID browser
-  session. `SignOutResult.revoked` tells whether BID accepted the revocation; local sign-out happens regardless.
+- `bid.signOut()` — signs out of THIS APP, not of BID: clears the Keychain and revokes the refresh token.
+  `SignOutResult.revoked` tells whether BID accepted the revocation; local sign-out happens regardless. The next
+  `signIn(presentationAnchor:prompt: "login")` shows BID's dialog so the person can pick an account.
 
 ## API calls: access_token, never id_token
 

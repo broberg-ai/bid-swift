@@ -265,33 +265,38 @@ final class BIDLoginTests: XCTestCase {
 
     // MARK: Logout
 
-    @MainActor
     func testLogoutRevokesAndClears() async throws {
         let signer = TestSigner(), t = FakeTransport()
         let store = MemoryStore(TokenSet(accessToken: "at", refreshToken: "rt-1", idToken: signer.idToken(nonce: nil),
                                          expiresAt: Date().addingTimeInterval(3600)))
         await t.on("/oauth2/revoke") { _ in (200, Data()) }
-        let browser = FakeAuthenticator { _ in URL(string: "com.cardmem.mobile://callback")! }
-        let result = try await BIDLogin(config: config, transport: t, storage: store, jwks: signer).signOut(using: browser)
+        let result = try await BIDLogin(config: config, transport: t, storage: store, jwks: signer).signOut()
 
-        XCTAssertEqual(result, SignOutResult(revoked: true, revokeError: nil, browserSessionEnded: true))
+        XCTAssertEqual(result, SignOutResult(revoked: true, revokeError: nil))
         XCTAssertNil(store.current)
         let revokes = await t.requests(to: "/oauth2/revoke")
         let revoke = try XCTUnwrap(revokes.first)
         XCTAssertEqual(form(revoke)["token"], "rt-1")
         XCTAssertEqual(form(revoke)["token_type_hint"], "refresh_token")
         XCTAssertEqual(form(revoke)["client_id"], clientId)
-        let end = try XCTUnwrap(browser.opened.first?.url)
-        XCTAssertEqual(end.path, "/oauth2/end-session")
-        XCTAssertNil(query(end)["id_token_hint"], "no id_token in a URL")
+        // Signs out of the APP, not of BID (D-376ffa): no end-session call.
+        let all = await t.requests
+        XCTAssertFalse(all.contains { $0.url?.path == "/oauth2/end-session" })
 
         // Revoke failing (offline) still signs out locally and says why.
         let store2 = MemoryStore(TokenSet(accessToken: "at", refreshToken: "rt-2", idToken: nil, expiresAt: Date()))
-        let offline = FakeTransport()
-        let r2 = try await BIDLogin(config: config, transport: offline, storage: store2, jwks: signer).signOut(using: nil)
+        let r2 = try await BIDLogin(config: config, transport: FakeTransport(), storage: store2, jwks: signer).signOut()
         XCTAssertNil(store2.current)
         XCTAssertFalse(r2.revoked)
         XCTAssertNotNil(r2.revokeError)
+
+        // The next sign-in can ask BID to show its dialog.
+        let auth = FakeAuthenticator.ok()
+        await tokenEndpointEchoingNonce(t, signer: signer, auth: auth)
+        _ = try await BIDLogin(config: config, transport: t, storage: MemoryStore(), jwks: signer)
+            .signIn(using: auth, prompt: "login")
+        let q = await MainActor.run { query(auth.opened[0].url) }
+        XCTAssertEqual(q["prompt"], "login")
     }
 
     // MARK: API use
